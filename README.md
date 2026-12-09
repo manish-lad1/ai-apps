@@ -51,6 +51,7 @@ Project folders follow `<artifact_or_domain>_<pattern_suffix>` — the first par
 |---|---|---|
 | [🧠 PRD Critique Agent](./ai_agents/prd_critique_agent/) | Drafts a PRD from a rough idea, critiques its own draft against a PM review rubric, then refines it — every stage visible, runs on a local model or the Claude API | Claude API, Ollama, Next.js |
 | [🧾 Form Builder Agent](./ai_agents/form_builder_agent/) | Turns a plain-language description into a live, working form — refine it conversationally, then export as React or HTML | Claude API, Ollama, Next.js |
+| [🚨 On-call Incident Agent](./ai_agents/oncall_incident_agent/) | One harness agent shown in stages, from framework defaults (restarts prod unasked) to production-tuned (every write waits for a human, denials escalate) — scored against a mock prod's ledger, not the agent's own claims | Agent Framework, DevUI, Ollama, FastAPI, Python |
 
 ---
 
