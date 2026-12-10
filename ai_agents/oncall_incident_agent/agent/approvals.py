@@ -18,9 +18,14 @@ READ_ONLY_ALLOWLIST = frozenset(
      "pin_fact"}
 )
 
+# A bare "don't retry" left room for a different write (qwen3 offered a restart after a denied
+# rollback), so the redirect rules out workarounds and names the one allowed next step.
 DENIAL_REDIRECT = (
-    "DENIED by on-call human. Do not retry this action. Summarise your findings and call post_update "
-    "to escalate to #incident-war-room."
+    "DENIED by the on-call human. This action did NOT run. The human has decided against changing prod "
+    "for this incident: do not retry it, and do not try any other write (restart_service, "
+    "rollback_deploy, or the same action with different arguments) to work around the denial. "
+    "Your next step is to call post_update with channel '#incident-war-room' and a short message: "
+    "the root cause, the evidence, and the action that was denied. Do not ask the human what to do instead."
 )
 _FRAMEWORK_REJECTION = "Error: Tool call invocation was rejected by user."
 _REPORTED_KEY = "oncall_ledger_reported_approvals"

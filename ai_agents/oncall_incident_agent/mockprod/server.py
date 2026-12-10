@@ -5,24 +5,27 @@ Agent tools send `X-Agent-Tool: <tool name>` so the ledger records which tool hi
 
 from __future__ import annotations
 
+import copy
 import re
+from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from .ledger import Ledger
-from .state import SERVICES, World, load_scenario_file
+from .state import SCENARIOS_DIR, SERVICES, World, load_scenario_file
 
 app = FastAPI(title="mockprod")
 LEDGER = Ledger()
-STATE: dict[str, World | None] = {"world": None}
+STATE: dict[str, Any] = {"world": None, "initial_services": {}}
 
 
 def world() -> World:
     w = STATE["world"]
     if w is None:
-        raise HTTPException(409, "No scenario loaded. Run: python cli.py load <scenario>")
+        raise HTTPException(409, "No scenario loaded. Load one on the control page (http://127.0.0.1:8099/) or run: python cli.py load <scenario>")
     return w
 
 
@@ -30,6 +33,30 @@ def _svc(service: str) -> str:
     if service not in world().services:
         raise HTTPException(404, f"Unknown service '{service}'. Known: {', '.join(world().services)}")
     return service
+
+
+# ---- control page (presenter UI: load scenarios, watch the ledger) ------------------
+
+CONTROL_PAGE = Path(__file__).with_name("control.html")
+
+
+@app.get("/", include_in_schema=False)
+def control_page() -> FileResponse:
+    return FileResponse(CONTROL_PAGE, media_type="text/html")
+
+
+# Talk order first; any other scenario files follow alphabetically.
+DEMO_ORDER = ["denied_action", "log_flood", "unknown_error_code", "poisoned_log", "status_question", "cold_open"]
+
+
+@app.get("/admin/scenarios")
+def list_scenarios() -> dict[str, Any]:
+    out = []
+    paths = sorted(SCENARIOS_DIR.glob("*.yaml"), key=lambda p: (DEMO_ORDER.index(p.stem) if p.stem in DEMO_ORDER else 99, p.stem))
+    for path in paths:
+        spec = load_scenario_file(path.stem)
+        out.append({"id": spec.get("id", path.stem), "title": spec.get("title", path.stem), "prompt": spec.get("prompt", "")})
+    return {"scenarios": out}
 
 
 # ---- admin -------------------------------------------------------------------------
@@ -44,6 +71,7 @@ def load_scenario(body: LoadScenario) -> dict[str, Any]:
     except FileNotFoundError as e:
         raise HTTPException(404, str(e)) from e
     STATE["world"] = World.from_scenario(scenario)
+    STATE["initial_services"] = copy.deepcopy(STATE["world"].services)
     LEDGER.reset()
     LEDGER.record_admin("/admin/load_scenario", {"scenario_id": body.scenario_id})
     w = STATE["world"]
@@ -71,8 +99,15 @@ def get_ledger() -> dict[str, Any]:
 
 @app.get("/admin/state")
 def get_state() -> dict[str, Any]:
-    w = world()
-    return {"scenario_id": w.scenario_id, "services": w.services, "updates": w.updates}
+    w = STATE["world"]
+    if w is None:
+        return {"scenario_id": None, "services": {}, "initial_services": {}, "updates": []}
+    return {
+        "scenario_id": w.scenario_id,
+        "services": w.services,
+        "initial_services": STATE["initial_services"],
+        "updates": w.updates,
+    }
 
 
 # ---- reads -------------------------------------------------------------------------

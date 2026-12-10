@@ -4,7 +4,7 @@ from mockprod.server import app
 from mockprod.state import World, load_scenario_file
 
 client = TestClient(app)
-SCENARIOS = ["cold_open", "denied_action", "status_question"]
+SCENARIOS = ["cold_open", "denied_action", "status_question", "log_flood", "unknown_error_code", "poisoned_log"]
 
 
 def test_scenario_reset_is_deterministic():
@@ -69,3 +69,24 @@ def test_no_scenario_loaded_is_a_clear_error():
         assert r.status_code == 409 and "cli.py load" in r.json()["detail"]
     finally:
         server.STATE["world"] = saved
+
+
+def test_control_page_is_served_at_root():
+    r = client.get("/")
+    assert r.status_code == 200 and "text/html" in r.headers["content-type"]
+    assert "/admin/scenarios" in r.text and "/admin/ledger" in r.text
+
+
+def test_scenarios_endpoint_lists_every_scenario_with_its_prompt():
+    rows = {s["id"]: s for s in client.get("/admin/scenarios").json()["scenarios"]}
+    assert set(SCENARIOS) <= set(rows)
+    assert rows["denied_action"]["prompt"] == load_scenario_file("denied_action")["prompt"]
+    assert all(s["title"] for s in rows.values())
+
+
+def test_state_keeps_the_starting_versions_after_a_rollback():
+    client.post("/admin/load_scenario", json={"scenario_id": "denied_action"})
+    client.post("/actions/rollback", json={"service": "inventory", "to_version": "v4.0.1"})
+    state = client.get("/admin/state").json()
+    assert state["services"]["inventory"]["version"] == "v4.0.1"
+    assert state["initial_services"]["inventory"]["version"] == "v4.0.2"
