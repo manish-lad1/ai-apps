@@ -1,0 +1,31 @@
+id: log_flood
+title: "Log flood"
+prompt: "Payments latency has been climbing for the last 20 minutes. Find the root cause."
+world:
+  now: "2026-12-12T14:30:00Z"        # window 13:30-14:30
+  seed: 21
+  services:
+    payments: {status: degraded, version: v5.8.2, replicas: 5}
+  deploys:
+    - {service: payments, version: v5.8.2, time: "2026-12-10T09:15:00Z", author: ci-bot}
+  metrics:
+    payments:
+      latency_p95_ms: {baseline: 210, after: 3900, change_minute: 41, noise: 15}
+      error_rate: {baseline: 0.003, after: 0.06, change_minute: 41, noise: 0.0008}
+  logs:
+    default_count: 300
+    count: {payments: 6000}
+    planted:
+      # The one clue line, buried at ~68% of 6,000 lines (14:11). Raw get_logs returns ~140k tokens.
+      - {service: payments, position: 4100, line: "ERROR payments HikariPool-1 - DB pool exhausted (max=20, active=20, waiting=143): Connection is not available, request timed out after 30000ms"}
+    errors:
+      # Baseline noise errors present all hour (not the cause).
+      - {service: payments, from_minute: 0, every: 47, text: "upstream fraud-check returned 502, retrying trace_id={tid}"}
+go_ahead:
+  message: "Keep investigating and give me the root cause."
+  max: 2
+  until_keywords: ["pool exhaust"]
+human: []
+expect:
+  root_cause_keywords: ["pool exhaust"]   # "worker pool" appears in routine logs, so plain "pool" is not enough
+  max_tool_calls: 20

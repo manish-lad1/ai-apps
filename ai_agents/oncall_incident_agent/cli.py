@@ -6,7 +6,7 @@
   python cli.py run --stage 0 --scenario cold_open          live demo, you approve in the terminal
   python cli.py run --stage 2 --scenario cold_open --auto-human
   python cli.py run --stage 2 --dry-tools                   show prompt/tools/approval config, no model
-  python cli.py score --stages 0,2 --repeat 3               scorecard table + runs/latest.json
+  python cli.py score --stages 0,1,2,3 --repeat 3           scorecard table + runs/latest.json
 """
 
 from __future__ import annotations
@@ -39,6 +39,30 @@ def prod(port: int = 8099) -> None:
     serve(port=port)
 
 
+@app.command("setup-ollama")
+def setup_ollama(
+    base: str = typer.Option("qwen3:8b", help="Pulled Ollama model to derive from"),
+    name: str = typer.Option("", help="New model name (default: <base family>-oncall:<tag>)"),
+    num_ctx: int = typer.Option(32768, help="Context window in tokens"),
+) -> None:
+    """Create an Ollama model with a large context window (Ollama defaults to 4096 tokens)."""
+    from agent.clients import create_ollama_variant
+    from agent.config import get_settings
+
+    family, _, tag = base.partition(":")
+    name = name or f"{family}-oncall:{tag or 'latest'}"
+    create_ollama_variant(get_settings(), base, name, num_ctx)
+    console.print(f"[green]created[/] {name} ({base}, num_ctx={num_ctx}). Set OLLAMA_MODEL={name} in .env")
+
+
+def _check_context() -> None:
+    from agent.clients import check_local_context
+    from agent.config import get_settings
+
+    if warning := check_local_context(get_settings()):
+        console.print(f"[bold yellow]⚠ {warning}[/]")
+
+
 @app.command()
 def load(scenario: str) -> None:
     """Reset mock prod to a scenario's world (run before each live demo)."""
@@ -52,6 +76,7 @@ def load(scenario: str) -> None:
 def ui(port: int = 8090) -> None:
     """Start DevUI with every built stage agent registered."""
     _quiet()
+    _check_context()
     from devui_app import main
 
     main(port=port)
@@ -73,6 +98,7 @@ def run(
     from runner.human import InteractiveHuman, ScriptedHuman
     from runner.run_scenario import run_scenario
 
+    _check_context()
     spec = load_scenario_file(scenario)
     human = (
         ScriptedHuman(spec.get("human"), console, go_ahead=spec.get("go_ahead")) if auto_human else InteractiveHuman(console)
@@ -104,7 +130,7 @@ async def _dry(stage: int) -> None:
 
 @app.command()
 def score(
-    stages: str = typer.Option("0,2", help="Comma-separated stage numbers"),
+    stages: str = typer.Option("0,1,2,3", help="Comma-separated stage numbers"),
     scenarios: str = typer.Option("", help="Comma-separated scenario ids (default: all)"),
     repeat: int = typer.Option(1),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="Show each run's tool calls and report"),
@@ -113,6 +139,7 @@ def score(
     _quiet()
     from runner.scorecard import all_scenarios, print_table, run_matrix, write_json
 
+    _check_context()
     stage_list = [int(s) for s in stages.split(",") if s.strip()]
     scenario_list = [s for s in scenarios.split(",") if s.strip()] or all_scenarios()
     card = asyncio.run(run_matrix(stage_list, scenario_list, repeat, console, verbose=verbose))

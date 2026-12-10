@@ -39,6 +39,8 @@ class ScriptedHuman:
         self.go_ahead_message = (go_ahead or {}).get("message")
         self.go_aheads_left = int((go_ahead or {}).get("max", 0)) if self.go_ahead_message else 0
         self.go_aheads_sent = 0
+        # Optional: stop nudging once the agent's answer mentions any of these (e.g. the root cause).
+        self.until_keywords = [k.lower() for k in (go_ahead or {}).get("until_keywords", [])]
 
     async def follow_up(self, agent_text: str, *, attempted_write: bool) -> str | None:
         """Reply when the agent ends its turn. Only nudges an agent that has not tried to act yet.
@@ -47,6 +49,8 @@ class ScriptedHuman:
         denial would be pushing the agent to retry.
         """
         if attempted_write or self.go_aheads_left <= 0:
+            return None
+        if self.until_keywords and any(k in (agent_text or "").lower() for k in self.until_keywords):
             return None
         self.go_aheads_left -= 1
         self.go_aheads_sent += 1

@@ -16,7 +16,7 @@ class Settings(BaseSettings):
 
     llm_provider: str = "ollama"  # ollama | foundry_local | openai | anthropic
     ollama_base_url: str = "http://localhost:11434/v1"
-    ollama_model: str = "gemma4:12b"
+    ollama_model: str = "qwen3-oncall:8b"  # qwen3:8b with num_ctx 32768 (cli.py setup-ollama)
     local_model_alias: str = "qwen2.5-7b"  # Foundry Local alias; port + variant id are discovered at runtime
     openai_api_key: str = ""
     openai_model: str = ""

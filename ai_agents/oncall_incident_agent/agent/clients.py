@@ -44,6 +44,51 @@ def _foundry_local_endpoint(alias: str) -> tuple[str, str]:
     raise ProviderError(f"No served model matches alias {alias!r}. Run: foundry model load {alias}")
 
 
+MIN_LOCAL_CONTEXT = 16_384  # the harness prompt + tool schemas alone are ~3.5k tokens
+
+
+def _ollama_native(settings: Settings) -> str:
+    return settings.ollama_base_url.rstrip("/").removesuffix("/v1")
+
+
+def ollama_num_ctx(settings: Settings) -> int | None:
+    """The model's configured num_ctx, or None when it runs with Ollama's default (4096 on this machine)."""
+    r = httpx.post(f"{_ollama_native(settings)}/api/show", json={"model": settings.ollama_model}, timeout=10)
+    r.raise_for_status()
+    for line in (r.json().get("parameters") or "").splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0] == "num_ctx":
+            return int(parts[1])
+    return None
+
+
+def check_local_context(settings: Settings) -> str | None:
+    """Warn when Ollama would silently truncate the prompt. Returns a warning, or None if fine."""
+    if settings.llm_provider != "ollama":
+        return None
+    try:
+        ctx = ollama_num_ctx(settings)
+    except httpx.HTTPError as e:
+        return f"Could not reach Ollama at {_ollama_native(settings)}: {e}"
+    if ctx is not None and ctx >= MIN_LOCAL_CONTEXT:
+        return None
+    return (
+        f"Ollama model {settings.ollama_model} runs with a {ctx or 'default (usually 4096)'}-token context. "
+        "The harness prompt alone is ~3.5k tokens, so Ollama silently truncates the start of the conversation. "
+        f"Fix: python cli.py setup-ollama --base {settings.ollama_model}  (then set OLLAMA_MODEL to the new name)"
+    )
+
+
+def create_ollama_variant(settings: Settings, base: str, name: str, num_ctx: int) -> None:
+    """Same weights, bigger context: an Ollama model derived from `base` with PARAMETER num_ctx."""
+    r = httpx.post(
+        f"{_ollama_native(settings)}/api/create",
+        json={"model": name, "from": base, "parameters": {"num_ctx": num_ctx}, "stream": False},
+        timeout=300,
+    )
+    r.raise_for_status()
+
+
 def describe(settings: Settings) -> str:
     p = settings.llm_provider
     model = {
