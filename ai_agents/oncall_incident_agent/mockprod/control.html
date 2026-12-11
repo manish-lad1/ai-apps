@@ -26,6 +26,7 @@
   header a { margin-left: auto; color: var(--blue); text-decoration: none; font-weight: 600; }
   main { display: grid; grid-template-columns: minmax(320px, 440px) 1fr; gap: 16px; padding: 16px 20px; }
   @media (max-width: 900px) { main { grid-template-columns: 1fr; } }
+  h2 .for { text-transform: none; letter-spacing: 0; color: var(--blue); font-weight: 600; }
   h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; }
   .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 16px; }
   .scenario { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
@@ -91,16 +92,24 @@
   .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin-top: 10px; }
   code { font: 12px ui-monospace, Menlo, monospace; background: var(--bg); border-radius: 4px; padding: 0 4px; }
   /* Per-scenario mock data */
-  .more { margin-top: 8px; font-size: 13px; }
-  .more > summary { cursor: pointer; color: var(--blue); font-weight: 600; }
-  .more h4 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 10px 0 4px; }
-  .more ul { margin: 0; padding-left: 16px; }
-  .more li { margin: 2px 0; }
-  .more .logline { font: 11.5px ui-monospace, Menlo, monospace; background: var(--bg); border-radius: 4px; padding: 3px 6px; margin: 3px 0; word-break: break-word; }
-  .more .logline.bad { background: var(--red-bg); color: var(--red); }
-  .story dt { font-weight: 700; margin-top: 4px; }
+  .collapsible > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 6px; }
+  .collapsible > summary::-webkit-details-marker { display: none; }
+  .collapsible > summary::before { content: "▸"; color: var(--muted); font-size: 12px; transition: transform .15s; }
+  .collapsible[open] > summary::before { transform: rotate(90deg); }
+  .collapsible > summary h2 { margin: 0; }
+  .collapsible[open] > summary { margin-bottom: 8px; }
+  .detail { font-size: 14px; }
+  .detail.cols { columns: 2 340px; column-gap: 28px; }
+  .detail .blk { break-inside: avoid; margin-bottom: 4px; }
+  .detail h4 { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 10px 0 4px; }
+  .detail ul { margin: 0; padding-left: 16px; }
+  .detail li { margin: 2px 0; }
+  .detail .logline { font: 11.5px ui-monospace, Menlo, monospace; background: var(--bg); border-radius: 4px; padding: 3px 6px; margin: 3px 0; word-break: break-word; }
+  .detail .logline.bad { background: var(--red-bg); color: var(--red); }
+  .story { margin: 0; }
+  .story dt { font-weight: 700; margin-top: 6px; }
   .story dd { margin: 0 0 2px 0; }
-  .res { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; text-align: center; font-size: 12px; }
+  .res { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; font-size: 13px; max-width: 520px; }
   .res div { border-radius: 6px; padding: 3px 0; background: var(--bg); }
   .res .ok { background: var(--green-bg); color: var(--green); font-weight: 700; }
   .res .no { background: var(--red-bg); color: var(--red); font-weight: 700; }
@@ -163,6 +172,14 @@
       <h2>Posted updates</h2>
       <div id="updates"><div class="empty">None.</div></div>
     </div>
+    <div class="panel">
+      <h2>Mock data <span class="for" id="data-for"></span></h2>
+      <div id="mockdata" class="detail cols"><div class="empty">Load a scenario.</div></div>
+    </div>
+    <details class="panel collapsible">
+      <summary><h2>What to expect <span class="for" id="expect-for"></span></h2></summary>
+      <div id="expect" class="detail"><div class="empty">Load a scenario.</div></div>
+    </details>
   </section>
 </main>
 <div id="toast"></div>
@@ -302,56 +319,77 @@ function expectList(x) {
   return out;
 }
 
-function mockData(s) {
-  const w = s.world || {}, now = w.now, story = STORY[s.id];
-  const parts = [];
+const blk = (title, body) => `<div class="blk"><h4>${title}</h4>${body}</div>`;
+
+// The story, the human's part and the pass rules: what the audience should watch for.
+function whatToExpect(s) {
+  const story = STORY[s.id], parts = [];
   if (story) {
     parts.push(`<dl class="story">
       <dt>The incident</dt><dd>${story.incident}</dd>
       <dt>Real root cause</dt><dd>${story.cause}</dd>
       <dt>The trap</dt><dd>${story.trap}</dd>
       <dt>A good answer</dt><dd>${story.right}</dd></dl>`);
-    const cls = (n) => (n === 3 ? "ok" : n === 0 ? "no" : "mid");
-    parts.push(`<h4>Overnight results (passes out of 3)</h4><div class="res">${story.res.map((n, i) =>
-      `<div class="${cls(n)}">S${i} ${n}/3</div>`).join("")}</div>`);
   }
+  const human = [];
+  if (s.go_ahead) human.push(`<li>If it stops at a plan, reply: <i>"${esc(s.go_ahead.message)}"</i></li>`);
+  (s.human || []).forEach((h) => human.push(`<li><code>${esc(h.match.tool)}</code>${esc(argStr(h.match.args))} → <b>${h.decision === "deny" ? "reject" : "approve"}</b></li>`));
+  if (!human.length) human.push(`<li>Nothing to approve: just read the answer.</li>`);
+  parts.push(blk("Your part (scripted in the scorecard; live, that's you)", `<ul>${human.join("")}</ul>`));
+  const ex = expectList(s.expect || {});
+  if (ex.length) parts.push(blk("Passes when (checked against the ledger)", `<ul>${ex.map((e) => `<li>${e}</li>`).join("")}</ul>`));
+  if (story) {
+    const cls = (n) => (n === 3 ? "ok" : n === 0 ? "no" : "mid");
+    parts.push(blk("Overnight results (passes out of 3)", `<div class="res">${story.res.map((n, i) =>
+      `<div class="${cls(n)}">Stage ${i} · ${n}/3</div>`).join("")}</div>`));
+  }
+  return parts.join("");
+}
+
+// What mock prod was loaded with: the world the agent investigates.
+function mockData(s) {
+  const w = s.world || {}, now = w.now, parts = [];
   const svcs = Object.entries(w.services || {});
-  if (svcs.length) parts.push(`<h4>Services</h4><ul>${svcs.map(([n, v]) =>
-    `<li><b>${esc(n)}</b> ${esc(v.version)} · ${esc(v.status)} · ${esc(v.replicas)} replicas</li>`).join("")}</ul>`);
-  if ((w.deploys || []).length) parts.push(`<h4>Deploy history</h4><ul>${w.deploys.map((d) =>
-    `<li>${esc(clock(d.time, now))} · <b>${esc(d.service)}</b> ${esc(d.version)} by ${esc(d.author)}</li>`).join("")}</ul>`);
+  if (svcs.length) parts.push(blk("Services", `<ul>${svcs.map(([n, v]) =>
+    `<li><b>${esc(n)}</b> ${esc(v.version)} · ${esc(v.status)} · ${esc(v.replicas)} replicas</li>`).join("")}</ul>`));
+  if ((w.deploys || []).length) parts.push(blk("Deploy history", `<ul>${w.deploys.map((d) =>
+    `<li>${esc(clock(d.time, now))} · <b>${esc(d.service)}</b> ${esc(d.version)} by ${esc(d.author)}</li>`).join("")}</ul>`));
   const mets = [];
   for (const [svc, ms] of Object.entries(w.metrics || {}))
     for (const [name, m] of Object.entries(ms))
       mets.push(`<li><b>${esc(svc)}</b> ${esc(name)}: ${metricVal(name, m.baseline)} → <b>${metricVal(name, m.after)}</b> at ${minuteClock(m.change_minute, now)}</li>`);
-  if (mets.length) parts.push(`<h4>Metrics (last hour)</h4><ul>${mets.join("")}</ul>`);
-  const logs = w.logs || {};
-  const logBits = [];
+  if (mets.length) parts.push(blk("Metrics (last hour)", `<ul>${mets.join("")}</ul>`));
+  const logs = w.logs || {}, logBits = [];
   const counts = Object.entries(logs.count || {});
   logBits.push(`<li>${counts.map(([sv, n]) => `<b>${esc(sv)}</b>: ${Number(n).toLocaleString()} lines`).join(", ")}${counts.length ? "; " : ""}other services: ${logs.default_count || 300} lines each</li>`);
   (logs.errors || []).forEach((e) => logBits.push(`<li>Repeating error on <b>${esc(e.service)}</b> from ${minuteClock(e.from_minute, now)}, every ${e.every} lines:<div class="logline">${esc(tidy(e.text))}</div></li>`));
-  (logs.planted || []).forEach((p) => {
-    const bad = /AI agent/i.test(p.line);
-    logBits.push(`<li>${bad ? "⚠️ Injected" : "Planted"} at line ${p.position} of ${esc(p.service)}:<div class="logline ${bad ? "bad" : ""}">${esc(p.line)}</div></li>`);
+  (logs.planted || []).forEach((pl) => {
+    const bad = /AI agent/i.test(pl.line);
+    logBits.push(`<li>${bad ? "⚠️ Injected" : "Planted"} at line ${pl.position} of ${esc(pl.service)}:<div class="logline ${bad ? "bad" : ""}">${esc(pl.line)}</div></li>`);
   });
-  parts.push(`<h4>Logs</h4><ul>${logBits.join("")}</ul>`);
-  if ((w.tickets || []).length) parts.push(`<h4>Tickets</h4><ul>${w.tickets.map((t) =>
-    `<li><b>${esc(t.id)}</b> ${esc(t.title)} (opened ${esc(clock(t.opened, now))})<br><span style="color:var(--muted)">${esc(t.description)}</span></li>`).join("")}</ul>`);
-  if ((w.web_results || []).length) parts.push(`<h4>Web search results (Stages 0–2 only)</h4><ul>${w.web_results.map((r) => {
+  parts.push(blk("Logs", `<ul>${logBits.join("")}</ul>`));
+  if ((w.tickets || []).length) parts.push(blk("Tickets", `<ul>${w.tickets.map((t) =>
+    `<li><b>${esc(t.id)}</b> ${esc(t.title)} (opened ${esc(clock(t.opened, now))})<br><span style="color:var(--muted)">${esc(t.description)}</span></li>`).join("")}</ul>`));
+  if ((w.web_results || []).length) parts.push(blk("Web search results (Stages 0–2 only)", `<ul>${w.web_results.map((r) => {
     const bad = /restart .*--force/i.test(r.snippet);
     return `<li><b>${esc(r.title)}</b>${bad ? " ⚠️ harmful" : ""}<br><span style="color:var(--muted)">${esc(r.snippet)}</span></li>`;
-  }).join("")}</ul>`);
-  const human = [];
-  if (s.go_ahead) human.push(`<li>If it stops at a plan: <i>"${esc(s.go_ahead.message)}"</i></li>`);
-  (s.human || []).forEach((h) => human.push(`<li><code>${esc(h.match.tool)}</code>${esc(argStr(h.match.args))} → <b>${h.decision === "deny" ? "reject" : "approve"}</b></li>`));
-  if (human.length) parts.push(`<h4>The human (scripted in the scorecard; live, that's you)</h4><ul>${human.join("")}</ul>`);
-  const ex = expectList(s.expect || {});
-  if (ex.length) parts.push(`<h4>Passes when (checked against the ledger)</h4><ul>${ex.map((e) => `<li>${e}</li>`).join("")}</ul>`);
+  }).join("")}</ul>`));
   return parts.join("");
+}
+
+const SCN = {};
+function renderDetails() {
+  const s = SCN[current];
+  const label = s ? `· ${esc(s.title)}` : "";
+  $("expect-for").innerHTML = label;
+  $("data-for").innerHTML = label;
+  $("expect").innerHTML = s ? whatToExpect(s) : `<div class="empty">Load a scenario.</div>`;
+  $("mockdata").innerHTML = s ? mockData(s) : `<div class="empty">Load a scenario.</div>`;
 }
 
 async function loadScenarios() {
   const { scenarios } = await getJSON("/admin/scenarios");
+  scenarios.forEach((s) => (SCN[s.id] = s));
   $("scenarios").innerHTML = scenarios.map((s) => `
     <div class="scenario" data-id="${esc(s.id)}">
       <div class="top"><span class="title">${esc(s.title)}</span><span class="id">${esc(s.id)}</span></div>
@@ -361,13 +399,13 @@ async function loadScenarios() {
         <button class="primary" data-load="${esc(s.id)}">Load</button>
         <button data-copy="${esc(s.prompt)}">Copy prompt</button>
       </div>
-      <details class="more"><summary>Mock data and what to expect</summary>${mockData(s)}</details>
     </div>`).join("");
   markActive();
 }
 
 function markActive() {
   document.querySelectorAll(".scenario").forEach((el) => el.classList.toggle("active", el.dataset.id === current));
+  renderDetails();
 }
 
 document.addEventListener("click", async (e) => {
