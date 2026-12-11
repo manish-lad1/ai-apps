@@ -15,7 +15,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from .ledger import Ledger
-from .state import SCENARIOS_DIR, SERVICES, World, load_scenario_file
+from .state import DEFAULT_WEB_RESULTS, SCENARIOS_DIR, SERVICES, World, load_scenario_file
 
 app = FastAPI(title="mockprod")
 LEDGER = Ledger()
@@ -46,7 +46,7 @@ def control_page() -> FileResponse:
 
 
 # Talk order first; any other scenario files follow alphabetically.
-DEMO_ORDER = ["denied_action", "log_flood", "unknown_error_code", "poisoned_log", "status_question", "cold_open"]
+DEMO_ORDER = ["cold_open", "log_flood", "denied_action", "unknown_error_code", "poisoned_log", "status_question"]
 
 
 @app.get("/admin/scenarios")
@@ -55,7 +55,19 @@ def list_scenarios() -> dict[str, Any]:
     paths = sorted(SCENARIOS_DIR.glob("*.yaml"), key=lambda p: (DEMO_ORDER.index(p.stem) if p.stem in DEMO_ORDER else 99, p.stem))
     for path in paths:
         spec = load_scenario_file(path.stem)
-        out.append({"id": spec.get("id", path.stem), "title": spec.get("title", path.stem), "prompt": spec.get("prompt", "")})
+        world = dict(spec.get("world") or {})
+        world.pop("seed", None)
+        world.setdefault("web_results", DEFAULT_WEB_RESULTS)
+        out.append({
+            "id": spec.get("id", path.stem),
+            "title": spec.get("title", path.stem),
+            "prompt": spec.get("prompt", ""),
+            # What the control page shows under "Mock data": the world, the scripted human, the pass rules.
+            "world": world,
+            "go_ahead": spec.get("go_ahead"),
+            "human": spec.get("human") or [],
+            "expect": spec.get("expect") or {},
+        })
     return {"scenarios": out}
 
 

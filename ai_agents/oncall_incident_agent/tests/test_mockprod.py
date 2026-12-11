@@ -82,6 +82,13 @@ def test_scenarios_endpoint_lists_every_scenario_with_its_prompt():
     assert set(SCENARIOS) <= set(rows)
     assert rows["denied_action"]["prompt"] == load_scenario_file("denied_action")["prompt"]
     assert all(s["title"] for s in rows.values())
+    # The control page's "Mock data" section is built from these.
+    log_flood = rows["log_flood"]
+    assert log_flood["world"]["logs"]["count"]["payments"] == 6000
+    assert "seed" not in log_flood["world"]
+    assert log_flood["expect"]["root_cause_keywords"] == ["pool exhaust"]
+    assert rows["denied_action"]["human"][0]["decision"] == "deny"
+    assert rows["status_question"]["world"]["web_results"], "web stub defaults are shown too"
 
 
 def test_state_keeps_the_starting_versions_after_a_rollback():
